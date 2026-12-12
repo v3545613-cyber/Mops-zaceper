@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>ЗАЦЕПЕР — раннер по крышам электричек</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    background: #0d0f14;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #wrap { position: relative; }
+  canvas {
+    display: block;
+    background: #0d0f14;
+    max-height: 100vh;
+    max-width: 100vw;
+    touch-action: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: #fff;
+    background: rgba(10, 12, 18, 0.82);
+    padding: 24px;
+    z-index: 5;
+  }
+  .hidden { display: none; }
+  h1 {
+    font-size: 42px;
+    letter-spacing: 6px;
+    color: #ffd23f;
+    text-shadow: 0 0 24px rgba(255, 210, 63, .45);
+    margin-bottom: 6px;
+  }
+  .sub { color: #9fb0c8; font-size: 14px; margin-bottom: 18px; }
+  .btn {
+    background: #ffd23f;
+    color: #17181c;
+    border: none;
+    font-size: 19px;
+    font-weight: 700;
+    padding: 13px 46px;
+    border-radius: 10px;
+    cursor: pointer;
+    letter-spacing: 1px;
+    margin: 8px 0;
+  }
+  .btn:hover { background: #ffe27a; }
+  .controls {
+    margin-top: 14px;
+    font-size: 13.5px;
+    color: #c8d4e6;
+    line-height: 1.9;
+  }
+  .key {
+    display: inline-block;
+    background: #232838;
+    border: 1px solid #3a4260;
+    border-radius: 5px;
+    padding: 1px 8px;
+    margin: 0 3px;
+    font-size: 12px;
+    color: #ffd23f;
+  }
+  .tip {
+    margin-top: 12px;
+    max-width: 440px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #9fe8a8;
+  }
+  .warn {
+    margin-top: 14px;
+    max-width: 430px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #ff8b7b;
+    border: 1px solid rgba(255, 110, 90, .35);
+    border-radius: 8px;
+    padding: 9px 13px;
+    background: rgba(255, 90, 70, .07);
+  }
+  .gameover h1 { color: #ff5a46; text-shadow: 0 0 24px rgba(255, 90, 70, .5); }
+  .stats { font-size: 16.5px; margin: 8px 0 14px; line-height: 1.9; color: #dfe7f5; }
+  .stats b { color: #ffd23f; }
+  .newbest {
+    color: #6be36b;
+    font-weight: 700;
+    font-size: 15px;
+    margin-bottom: 6px;
+    animation: blink 1s infinite;
+  }
+  @keyframes blink { 50% { opacity: .4; } }
+  .death-cause { color: #ff8b7b; font-size: 13.5px; margin-bottom: 10px; max-width: 420px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="480" height="720"></canvas>
+
+  <div class="overlay" id="menu">
+    <h1>ЗАЦЕПЕР</h1>
+    <div class="sub">раннер по крышам электричек</div>
+    <button class="btn" id="startBtn">ПОЕХАЛИ</button>
+    <div class="controls">
+      <span class="key">←</span><span class="key">→</span> / <span class="key">A</span><span class="key">D</span> / свайп — сменить путь<br>
+      <span class="key">↑</span><span class="key">W</span><span class="key">Space</span> — прыжок &nbsp;·&nbsp;
+      <span class="key">↓</span><span class="key">S</span> — подкат &nbsp;·&nbsp; тап — прыжок<br>
+      <span class="key">P</span> — пауза &nbsp;·&nbsp; <span class="key">M</span> — музыка
+    </div>
+    <div class="tip">
+      💡 Запрыгивай <b>на крыши зелёных вагонов</b> и беги по ним — так безопаснее всего.
+      Красные составы идут навстречу — на них не запрыгнуть. Собирай 🧲 магнит, ✕2 очки и 🛡 щит.
+    </div>
+    <div class="warn">
+      ⚠️ Это игра. В реальной жизни зацепинг смертельно опасен: контактный рельс под
+      напряжением, габарит тоннеля, тормозные резисторы и падение под колёса убивают
+      десятки людей каждый год. Не повторяй это на яву.
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="pause">
+    <h1>ПАУЗА</h1>
+    <button class="btn" id="resumeBtn">ПРОДОЛЖИТЬ</button>
+  </div>
+
+  <div class="overlay gameover hidden" id="gameover">
+    <h1>ПОЕЗДКА ОКОНЧЕНА</h1>
+    <div class="death-cause" id="deathCause"></div>
+    <div class="newbest hidden" id="newBest">🏆 НОВЫЙ РЕКОРД!</div>
+    <div class="stats" id="stats"></div>
+    <button class="btn" id="retryBtn">ЕЩЁ РАЗ</button>
+    <div class="warn">
+      Реальный зацепинг — не игра: напряжение контактного рельса в метро убивает
+      мгновенно, а спрыгнуть с крыши на ходу невозможно. Оставайся в вагоне.
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  if (!ctx.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      r = Math.min(r, w / 2, h / 2);
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+      return this;
+    };
+  }
+
+  const W = canvas.width, H = canvas.height;
+  const HORIZON = H * 0.34;
+  const LANE_W = W * 0.26;
+  const Z_MAX = 60;
+  const MET = 30;              // пикселей на метр на расстоянии z=0
+  const ROOF_H = 2.4;          // высота крыши вагона, м
+
+  const projT = z => 1 / (1 + z * 0.14);
+  const projY = z => HORIZON + (H * 0.93 - HORIZON) * projT(z);
+  const projX = (lane, z) => W / 2 + lane * LANE_W * projT(z);
+  const projS = z => projT(z) * (W / 480);
+
+  const ZONES = [
+    { name: 'ГОРОД', sky: ['#5aa7d8', '#a8d4ee', '#f2e2c0'], ground: '#585d66', tie: '#464b54', rail: '#c9ced8', night: false },
+    { name: 'ЗАКАТ В ЛЕСУ', sky: ['#2a1a4a', '#8a3a5e', '#ff9a5a'], ground: '#2f3a2c', tie: '#242e1e', rail: '#9aa27e', night: false },
+    { name: 'НОЧНОЙ ТОННЕЛЬ', sky: ['#04050a', '#0a0e18', '#151b2a'], ground: '#15171d', tie: '#0e1015', rail: '#6a7280', night: true },
+  ];
+
+  const state = {
+    mode: 'menu',        // menu | play | pause | over
+    speed: 15,
+    dist: 0,
+    score: 0,
+    coins: 0,
+    best: +(localStorage.getItem('zatseper_best') || 0),
+    bestCoins: +(localStorage.getItem('zatseper_best_coins') || 0),
+    muted: localStorage.getItem('zatseper_muted') === '1',
+    shake: 0,
+    flash: 0,
+    flashColor: '255,255,255',
+    spawnZ: 25,
+    time: 0,
+    zone: 0,
+    magnetT: 0,
+    x2T: 0,
+    shield: false,
+    invulnT: 0,
+  };
+
+  const player = {
+    lane: 0,
+    x: 0,
+    h: 0,                // абсолютная высота над землёй, м
+    vy: 0,
+    ground: 0,           // текущий уровень опоры (0 или крыша)
+    sliding: 0,
+    jumping: false,
+    pendingSlide: false,
+    tilt: 0,
+  };
+
+  const GRAV = 48, JUMP_V = 17.5;
+
+  let obstacles = [];    // {type, lane, z, len, moving, passed}
+  let coins = [];        // {lane, z, y, taken}
+  let powerups = [];     // {type, lane, z}
+  let particles = [];
+  let floaters = [];     // {x, y, text, color, life}
+  let rain = [];
+  for (let i = 0; i < 70; i++) rain.push({ x: Math.random() * W, y: Math.random() * H, v: 500 + Math.random() * 300 });
+  let inspector = 0;
+
+  const DEATHS = {
+    train: 'Впереди вагон, а ты не успел запрыгнуть на крышу. Габарит не прощает ошибок.',
+    oncoming: 'Встречный состав идёт под посадку... точнее, под тебя. Лобовое — мгновенно.',
+    barrier: 'Столкновение с платформой/знаком на полном ходу.',
+    portal: 'Низкий портал тоннеля. На крыше вагона выжить нельзя — только подкат.',
+    resistor: 'Раскалённый тормозной резистор: ожог + потеря опоры под ногами.',
+    rail: 'КОНТАКТНЫЙ РЕЛЬС: 825 Вольт. Третьего пути нет.',
+  };
+
+  // ---------- звук ----------
+  let actx = null;
+  let noiseBuf = null;
+  function audio() {
+    if (!actx) {
+      try {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        const n = actx.sampleRate * 0.5;
+        noiseBuf = actx.createBuffer(1, n, actx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      } catch (e) { actx = null; }
+    }
+    return actx;
+  }
+  function beep(freq, dur = 0.08, type = 'square', vol = 0.05) {
+    try {
+      const a = audio(); if (!a) return;
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, a.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
+      o.connect(g).connect(a.destination);
+      o.start(); o.stop(a.currentTime + dur);
+    } catch (e) {}
+  }
+  function noise(dur = 0.3, vol = 0.12, freq = 2000) {
+    try {
+      const a = audio(); if (!a || !noiseBuf) return;
+      const src = a.createBufferSource(), g = a.createGain(), f = a.createBiquadFilter();
+      src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = freq;
+      g.gain.setValueAtTime(vol, a.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
+      src.connect(f).connect(g).connect(a.destination);
+      src.start(); src.stop(a.currentTime + dur);
+    } catch (e) {}
+  }
+
+  // ---------- музыка ----------
+  let musicNext = 0, musicStep = 0;
+  const BASS = [110, 110, 131, 98, 110, 110, 147, 131];
+  function tickMusic() {
+    const a = actx;
+    if (!a || state.muted || state.mode !== 'play') return;
+    const now = a.currentTime;
+    if (musicNext < now) musicNext = now;
+    while (musicNext < now + 0.25) {
+      const t = musicNext, s = musicStep;
+      if (s % 8 === 0) {           // бочка
+        const o = a.createOscillator(), g = a.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(150, t);
+        o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+        g.gain.setValueAtTime(0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.16);
+      }
+      if (s % 4 === 2) {           // хэт
+        const src = a.createBufferSource(), g = a.createGain(), f = a.createBiquadFilter();
+        src.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 6000;
+        g.gain.setValueAtTime(0.03, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+        src.connect(f).connect(g).connect(a.destination); src.start(t); src.stop(t + 0.05);
+      }
+      if (s % 2 === 0) {           // бас
+        const o = a.createOscillator(), g = a.createGain();
+        o.type = 'square'; o.frequency.value = BASS[(s / 2) % 8];
+        g.gain.setValueAtTime(0.035, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+        o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.14);
+      }
+      if (s % 16 === 12) {         // лид
+        const o = a.createOscillator(), g = a.createGain();
+        o.type = 'triangle'; o.frequency.value = 660;
+        g.gain.setValueAtTime(0.03, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+        o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.21);
+      }
+      musicStep = (musicStep + 1) % 32;
+      musicNext += 0.14;
+    }
+  }
+
+  // ---------- генерация ----------
+  function spanBlocked(lane, z, len) {
+    return obstacles.some(o =>
+      o.lane === lane && z < o.z + o.len + 3 && z + len > o.z - 3);
+  }
+  function laneFree(lane, z, margin = 14) {
+    return !obstacles.some(o =>
+      o.lane === lane && z > o.z - margin && z < o.z + o.len + margin);
+  }
+
+  function spawnChunk() {
+    const z = state.spawnZ;
+    const safeLane = Math.floor(Math.random() * 3);
+    const zone = state.zone;
+    const kinds = zone === 2
+      ? ['train', 'train', 'portal', 'rail', 'barrier', 'oncoming', 'train']
+      : ['train', 'train', 'barrier', 'portal', 'resistor', 'rail', 'oncoming', 'train'];
+    const n = 1 + (Math.random() < 0.45 ? 1 : 0);
+    const placed = [];
+    for (let i = 0; i < n; i++) {
+      const lane = Math.floor(Math.random() * 3);
+      if (lane === safeLane || placed.includes(lane)) continue;
+      const type = kinds[Math.floor(Math.random() * kinds.length)];
+      let len, moving = 0;
+      if (type === 'train' || type === 'oncoming') {
+        len = 16 + Math.random() * 18;
+        if (type === 'oncoming') moving = 10 + Math.random() * 8;
+      } else if (type === 'rail') {
+        len = 8 + Math.random() * 8;
+      } else {
+        len = 1.6;
+      }
+      if (spanBlocked(lane, z, len)) continue;
+      obstacles.push({ type, lane, z, len, moving, passed: false });
+      placed.push(lane);
+    }
+    if (Math.random() < 0.75) {
+      const cl = Math.random() < 0.6 ? safeLane : Math.floor(Math.random() * 3);
+      const jumpArc = Math.random() < 0.35;
+      const base = z + 6;
+      for (let i = 0; i < 6; i++) {
+        const cz = base + i * 1.6;
+        if (!laneFree(cl, cz, 1)) continue;
+        coins.push({ lane: cl, z: cz, y: jumpArc ? 0.5 + Math.sin(i / 5 * Math.PI) * 2.2 : 0.5, taken: false });
+      }
+    }
+    if (Math.random() < 0.16) {
+      const pz = z + 10;
+      if (!spanBlocked(safeLane, pz, 1)) {
+        const r = Math.random();
+        const type = r < 0.4 ? 'magnet' : r < 0.75 ? 'x2' : 'shield';
+        powerups.push({ type, lane: safeLane, z: pz });
+      }
+    }
+    state.spawnZ += 20 + Math.random() * 10;
+  }
+
+  // ---------- управление ----------
+  const keys = {};
+  function moveLane(dir) {
+    if (state.mode !== 'play') return;
+    const nl = Math.max(-1, Math.min(1, player.lane + dir));
+    if (nl !== player.lane) { player.lane = nl; beep(300, 0.05, 'triangle', 0.04); }
+  }
+  function jump() {
+    if (state.mode !== 'play') return;
+    if (!player.jumping && player.sliding <= 0) {
+      player.jumping = true; player.vy = JUMP_V; beep(520, 0.1, 'triangle', 0.05);
+    }
+  }
+  function slide() {
+    if (state.mode !== 'play') return;
+    if (player.jumping) {
+      player.vy = Math.min(player.vy, -26);
+      player.pendingSlide = true;
+    } else {
+      player.sliding = 0.55;
+    }
+    beep(200, 0.09, 'sawtooth', 0.04);
+  }
+  function togglePause() {
+    if (state.mode === 'play') {
+      state.mode = 'pause';
+      document.getElementById('pause').classList.remove('hidden');
+    } else if (state.mode === 'pause') {
+      state.mode = 'play';
+      document.getElementById('pause').classList.add('hidden');
+    }
+  }
+  function toggleMute() {
+    state.muted = !state.muted;
+    localStorage.setItem('zatseper_muted', state.muted ? '1' : '0');
+    addFloater(state.muted ? '🔇 МУЗЫКА ВЫКЛ' : '🔊 МУЗЫКА ВКЛ', '#c8d4e6');
+  }
+
+  const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS'];
+  addEventListener('keydown', e => {
+    if (GAME_KEYS.includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'Escape' || e.code === 'KeyP') { togglePause(); return; }
+    if (e.code === 'KeyM') { toggleMute(); return; }
+    if (e.code === 'Enter' && state.mode !== 'play' && state.mode !== 'pause') { startGame(); return; }
+    if (keys[e.code]) return;
+    keys[e.code] = true;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') moveLane(-1);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') moveLane(1);
+    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') jump();
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') slide();
+  });
+  addEventListener('keyup', e => keys[e.code] = false);
+
+  let touchX = 0, touchY = 0, touchT = 0, swiped = false;
+  canvas.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    touchX = t.clientX; touchY = t.clientY; touchT = Date.now(); swiped = false;
+  }, { passive: true });
+  canvas.addEventListener('touchmove', e => {
+    if (swiped) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchX, dy = t.clientY - touchY;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 20) {
+      moveLane(dx > 0 ? 1 : -1); swiped = true;
+    } else if (dy < -20) {
+      jump(); swiped = true;
+    } else if (dy > 20) {
+      slide(); swiped = true;
+    }
+  }, { passive: true });
+  canvas.addEventListener('touchend', e => {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchX, dy = t.clientY - touchY;
+    const dt = Date.now() - touchT;
+    if (!swiped && dt < 300 && Math.abs(dx) < 12 && Math.abs(dy) < 12) jump();
+  }, { passive: true });
+
+  document.getElementById('startBtn').onclick = startGame;
+  document.getElementById('retryBtn').onclick = startGame;
+  document.getElementById('resumeBtn').onclick = togglePause;
+
+  function addFloater(text, color = '#ffd23f', x = null, y = null) {
+    floaters.push({
+      x: x === null ? W / 2 + player.x * LANE_W : x,
+      y: y === null ? H * 0.62 : y,
+      text, color, life: 1.1,
+    });
+  }
+
+  function startGame() {
+    state.mode = 'play';
+    state.speed = 15; state.dist = 0; state.score = 0; state.coins = 0;
+    state.spawnZ = 25; state.time = 0; state.shake = 0; state.flash = 0;
+    state.zone = 0; state.magnetT = 0; state.x2T = 0;
+    state.shield = false; state.invulnT = 0;
+    player.lane = 0; player.x = 0; player.h = 0; player.vy = 0; player.ground = 0;
+    player.sliding = 0; player.jumping = false; player.tilt = 0; player.pendingSlide = false;
+    obstacles = []; coins = []; powerups = []; particles = []; floaters = [];
+    inspector = 1;
+    document.getElementById('menu').classList.add('hidden');
+    document.getElementById('gameover').classList.add('hidden');
+    document.getElementById('pause').classList.add('hidden');
+    if (actx) musicNext = actx.currentTime;
+    beep(440, 0.1); setTimeout(() => beep(660, 0.12), 110);
+  }
+
+  function hit(cause) {
+    if (state.invulnT > 0) return;
+    if (state.shield) {
+      state.shield = false;
+      state.invulnT = 1.2;
+      state.flash = 0.5; state.flashColor = '255,255,255';
+      addFloater('🛡 ЩИТ СПАС ТЕБЯ!', '#9fe8f8');
+      noise(0.25, 0.1, 4000);
+      beep(600, 0.15, 'sine', 0.06);
+      return;
+    }
+    die(cause);
+  }
+
+  function die(cause) {
+    state.mode = 'over';
+    state.shake = 1;
+    if (cause === 'rail') { state.flash = 1; state.flashColor = '120,180,255'; noise(0.5, 0.18, 8000); beep(90, 0.5, 'sawtooth', 0.1); }
+    else noise(0.4, 0.15, 1200);
+    const isBest = state.score > state.best;
+    if (isBest) {
+      state.best = state.score;
+      localStorage.setItem('zatseper_best', String(state.best));
+    }
+    if (state.coins > state.bestCoins) {
+      state.bestCoins = state.coins;
+      localStorage.setItem('zatseper_best_coins', String(state.bestCoins));
+    }
+    setTimeout(() => {
+      document.getElementById('deathCause').textContent = DEATHS[cause] || '';
+      document.getElementById('stats').innerHTML =
+        `Очки: <b>${Math.floor(state.score)}</b> · Дистанция: <b>${Math.floor(state.dist)} м</b><br>` +
+        `Монеты: <b>${state.coins}</b> · Рекорд: <b>${Math.floor(state.best)}</b>`;
+      document.getElementById('newBest').classList.toggle('hidden', !isBest);
+      document.getElementById('gameover').classList.remove('hidden');
+    }, 700);
+  }
+
+  // ---------- частицы ----------
+  function burst(x, y, color, n = 14) {
+    for (let i = 0; i < n; i++) {
+      particles.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 300,
+        vy: -Math.random() * 300 - 60,
+        life: 0.5 + Math.random() * 0.4,
+        color,
+      });
+    }
+  }
+
+  // ---------- обновление ----------
+  function update(dt) {
+    state.time += dt;
+    state.shake = Math.max(0, state.shake - dt * 2);
+    state.flash = Math.max(0, state.flash - dt * 1.4);
+    floaters.forEach(f => { f.y -= 45 * dt; f.life -= dt; });
+    floaters = floaters.filter(f => f.life > 0);
+    if (state.mode === 'play') tickMusic();
+
+    if (state.mode !== 'play') {
+      particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; p.life -= dt; });
+      particles = particles.filter(p => p.life > 0);
+      return;
+    }
+
+    state.speed = Math.min(38, 15 + state.time * 0.12);
+    const dz = state.speed * dt;
+    state.dist += dz;
+    state.score += dz * (state.x2T > 0 ? 2 : 1);
+    state.magnetT = Math.max(0, state.magnetT - dt);
+    state.x2T = Math.max(0, state.x2T - dt);
+    state.invulnT = Math.max(0, state.invulnT - dt);
+    inspector = Math.max(0, inspector - dt * 0.12);
+
+    const nz = Math.floor(state.dist / 400) % 3;
+    if (nz !== state.zone) {
+      state.zone = nz;
+      addFloater('📍 ЗОНА: ' + ZONES[nz].name, '#ffd23f');
+      beep(700, 0.1, 'sine', 0.05);
+    }
+
+    // текущий уровень опоры: крыша поезда под игроком
+    let ground = 0;
+    let roofTrain = null;
+    for (const o of obstacles) {
+      if (o.type === 'train' && o.lane === player.lane && o.z < 0.7 && o.z + o.len > -0.2) {
+        ground = ROOF_H; roofTrain = o; break;
+      }
+    }
+    player.ground = ground;
+    if (roofTrain && !roofTrain.scored) {
+      roofTrain.scored = true;
+      state.score += 30;
+      addFloater('🚆 НА КРЫШЕ +30', '#9fe8a8');
+    }
+
+    // физика игрока
+    player.x += (player.lane - player.x) * Math.min(1, dt * 24);
+    player.tilt = (player.lane - player.x) * 0.6;
+    if (player.jumping || player.h > player.ground + 0.01) {
+      player.vy -= GRAV * dt;
+      player.h += player.vy * dt;
+      if (player.vy < 0 && player.h <= player.ground) {
+        player.h = player.ground; player.vy = 0; player.jumping = false;
+        burst(W / 2 + player.x * LANE_W * 0.9, projY(0) - player.ground * MET, '#8b8f9c', 5);
+        if (player.pendingSlide) { player.sliding = 0.5; player.pendingSlide = false; }
+      }
+    } else {
+      player.h = player.ground;
+    }
+    player.sliding = Math.max(0, player.sliding - dt);
+
+    // объекты
+    for (const o of obstacles) o.z -= dz + (o.moving || 0) * dt;
+    obstacles = obstacles.filter(o => o.z > -6);
+    for (const c of coins) c.z -= dz;
+    for (const p of powerups) p.z -= dz;
+    coins = coins.filter(c => c.z > -4 && !c.taken);
+    powerups = powerups.filter(p => p.z > -4);
+
+    state.spawnZ -= dz;
+    while (state.spawnZ < Z_MAX) spawnChunk();
+
+    // столкновения
+    for (const o of obstacles) {
+      if (o.lane !== player.lane) continue;
+      const front = o.z < 1.2 && o.z > -0.5;
+      const inside = o.z < 1.2 && o.z + o.len > -0.4;
+      if (o.type === 'train' || o.type === 'oncoming') {
+        if (inside && player.h < ROOF_H - 0.5) { hit(o.type); return; }
+      } else if (o.type === 'barrier' || o.type === 'resistor') {
+        if (player.h < 1.4 && front) { hit(o.type); return; }
+      } else if (o.type === 'portal') {
+        if (player.sliding <= 0 && front) { hit(o.type); return; }
+      } else if (o.type === 'rail') {
+        if (player.h < 1.2 && o.z < 1.0 && o.z > -o.len) { hit('rail'); return; }
+      }
+      // бонус за риск — проскочил впритирку
+      if (!o.passed && o.z <= 0) {
+        o.passed = true;
+        if (o.lane === player.lane) {
+          if (o.type === 'train' || o.type === 'oncoming') {
+            if (player.h > ROOF_H - 0.6) { state.score += 30; addFloater('🏠 ПО КРЫШЕ +30', '#9fe8a8'); }
+          } else {
+            state.score += 15; addFloater('⚡ РИСК +15', '#ffd23f');
+          }
+        }
+      }
+    }
+
+    // монеты
+    for (const c of coins) {
+      const near = c.lane === player.lane && Math.abs(c.z) < 1.4 && Math.abs(c.y - player.h) < 2.6;
+      const magnet = state.magnetT > 0 && c.z < 9 && c.z > -1;
+      if (near || magnet) {
+        c.taken = true;
+        state.coins++;
+        state.score += 5 * (state.x2T > 0 ? 2 : 1);
+        beep(880 + Math.random() * 120, 0.06, 'sine', 0.05);
+      }
+    }
+
+    // бонусы
+    for (const p of powerups) {
+      if (p.lane === player.lane && Math.abs(p.z) < 1.5) {
+        p.z = -99;
+        if (p.type === 'magnet') { state.magnetT = 8; addFloater('🧲 МАГНИТ 8с', '#c8a8ff'); }
+        else if (p.type === 'x2') { state.x2T = 10; addFloater('✕2 ОЧКИ 10с', '#ffd23f'); }
+        else { state.shield = true; addFloater('🛡 ЩИТ АКТИВЕН', '#9fe8f8'); }
+        beep(980, 0.12, 'sine', 0.06); setTimeout(() => beep(1240, 0.12, 'sine', 0.06), 90);
+      }
+    }
+
+    particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; p.life -= dt; });
+    particles = particles.filter(p => p.life > 0);
+  }
+
+  // ---------- отрисовка ----------
+  const skyGrads = ZONES.map(zn => {
+    const g = ctx.createLinearGradient(0, 0, 0, HORIZON + 60);
+    g.addColorStop(0, zn.sky[0]); g.addColorStop(0.6, zn.sky[1]); g.addColorStop(1, zn.sky[2]);
+    return g;
+  });
+  const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.75);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(0,0,0,.45)');
+
+  function drawSky() {
+    const zn = ZONES[state.zone];
+    ctx.fillStyle = skyGrads[state.zone];
+    ctx.fillRect(0, 0, W, HORIZON + 60);
+    if (state.zone === 0) {
+      // солнце
+      ctx.fillStyle = 'rgba(255,244,200,.9)';
+      ctx.beginPath(); ctx.arc(W * 0.76, HORIZON * 0.42, 24, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,244,200,.14)';
+      ctx.beginPath(); ctx.arc(W * 0.76, HORIZON * 0.42, 42, 0, 7); ctx.fill();
+      // город, два слоя
+      const off = (state.dist * 1.5) % 72;
+      ctx.fillStyle = 'rgba(70,90,120,.5)';
+      for (let i = -1; i < 9; i++) {
+        const bx = i * 72 - off, bh = 34 + ((i * 97) % 60);
+        ctx.fillRect(bx, HORIZON - bh + 6, 52, bh);
+      }
+      ctx.fillStyle = 'rgba(40,54,78,.85)';
+      const off2 = (state.dist * 3) % 60;
+      for (let i = -1; i < 10; i++) {
+        const bx = i * 60 - off2, bh = 20 + ((i * 53) % 42);
+        ctx.fillRect(bx, HORIZON - bh + 8, 42, bh);
+      }
+    } else if (state.zone === 1) {
+      ctx.fillStyle = 'rgba(255,190,120,.9)';
+      ctx.beginPath(); ctx.arc(W * 0.5, HORIZON - 8, 34, 0, 7); ctx.fill();
+      const off = (state.dist * 2.2) % 64;
+      ctx.fillStyle = 'rgba(20,30,20,.9)';
+      for (let i = -1; i < 10; i++) {
+        const bx = i * 64 - off, bh = 46 + ((i * 71) % 50);
+        ctx.beginPath();
+        ctx.moveTo(bx, HORIZON + 4);
+        ctx.lineTo(bx + 20, HORIZON - bh);
+        ctx.lineTo(bx + 40, HORIZON + 4);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      for (let i = 0; i < 40; i++) {
+        ctx.fillRect((i * 137.5) % W, (i * 61.7) % (HORIZON - 10), 1.6, 1.6);
+      }
+    }
+  }
+
+  function drawGround() {
+    const zn = ZONES[state.zone];
+    ctx.fillStyle = zn.ground;
+    ctx.fillRect(0, HORIZON, W, H - HORIZON);
+    for (let z = 0; z < Z_MAX; z += 2.4) {
+      const t = projT(z), y = projY(z), y2 = projY(z + 1);
+      ctx.fillStyle = zn.tie;
+      ctx.globalAlpha = Math.min(1, t + 0.05);
+      ctx.fillRect(W / 2 - LANE_W * 1.62 * t, y2, LANE_W * 3.24 * t, Math.max(1, y - y2));
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = zn.rail;
+    ctx.lineWidth = 2;
+    for (const l of [-1.5, -0.5, 0.5, 1.5]) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + l * LANE_W * projT(0), projY(0));
+      ctx.lineTo(W / 2 + l * LANE_W * projT(Z_MAX), projY(Z_MAX));
+      ctx.stroke();
+    }
+    // арки тоннеля
+    if (state.zone === 2) {
+      ctx.strokeStyle = 'rgba(30,34,46,.95)';
+      ctx.fillStyle = 'rgba(22,26,38,.55)';
+      for (let z = 2; z < Z_MAX; z += 7) {
+        const t = projT(z), y = projY(z);
+        const cx = W / 2, rx = LANE_W * 2.05 * t, ry = 4.4 * MET * t;
+        ctx.beginPath();
+        ctx.ellipse(cx, y, rx, ry, 0, Math.PI, 0);
+        ctx.fill(); ctx.stroke();
+        if (Math.round(z / 7) % 2 === 0) {
+          ctx.fillStyle = 'rgba(255,230,150,.10)';
+          ctx.beginPath(); ctx.arc(cx, y - ry * 0.72, 6 * t, 0, 7); ctx.fill();
+          ctx.fillStyle = 'rgba(255,230,150,.85)';
+          ctx.beginPath(); ctx.arc(cx, y - ry * 0.72, 2.2 * t, 0, 7); ctx.fill();
+          ctx.fillStyle = 'rgba(22,26,38,.55)';
+        }
+      }
+    }
+  }
+
+  function drawObstacle(o) {
+    const z = Math.max(o.z, -3);
+    const t = projT(z);
+    const x = projX(o.lane, z);
+    const y = projY(z);
+    const s = projS(z);
+
+    if (o.type === 'train' || o.type === 'oncoming') {
+      const w = LANE_W * 0.78 * t;
+      const roofPx = ROOF_H * MET * t;
+      const bodyTop = y - roofPx;
+      const oncoming = o.type === 'oncoming';
+      // корпус
+      ctx.fillStyle = oncoming ? '#6e3a34' : '#3e6a52';
+      ctx.fillRect(x - w / 2, bodyTop - 0.9 * MET * t, w, roofPx + 0.9 * MET * t);
+      // полоса на уровне крыши
+      ctx.fillStyle = oncoming ? '#542a26' : '#2c4a3a';
+      ctx.fillRect(x - w / 2, bodyTop - 0.9 * MET * t, w, 5 * s);
+      // окна
+      ctx.fillStyle = oncoming ? '#2a1414' : '#1c3328';
+      for (let wy = bodyTop + 10 * s; wy < y - 0.7 * MET * t; wy += 22 * s)
+        ctx.fillRect(x - w * 0.36, wy, w * 0.72, 11 * s);
+      if (oncoming) {
+        ctx.fillStyle = '#ffe98a';
+        ctx.beginPath(); ctx.arc(x - w * 0.22, y - 0.8 * MET * t, 5 * s, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + w * 0.22, y - 0.8 * MET * t, 5 * s, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(255,233,138,.13)';
+        ctx.beginPath();
+        ctx.moveTo(x - w * 0.4, y); ctx.lineTo(x - w * 1.1, y + 90 * s);
+        ctx.lineTo(x + w * 1.1, y + 90 * s); ctx.lineTo(x + w * 0.4, y);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(10,12,16,.8)'; ctx.lineWidth = 2;
+      ctx.strokeRect(x - w / 2, bodyTop - 0.9 * MET * t, w, roofPx + 0.9 * MET * t);
+      // люк на крыше
+      ctx.fillStyle = 'rgba(0,0,0,.28)';
+      ctx.fillRect(x - w * 0.14, bodyTop - 4 * s, w * 0.28, 4 * s);
+    } else if (o.type === 'barrier') {
+      const w = LANE_W * 0.6 * t, h = 0.9 * MET * t;
+      ctx.fillStyle = '#c9463a';
+      ctx.fillRect(x - w / 2, y - h, w, 6 * s);
+      ctx.fillStyle = '#eee';
+      ctx.fillRect(x - w / 2 + 4 * s, y - h + 1, w * 0.18, 4 * s);
+      ctx.fillRect(x - w / 2 + w * 0.42, y - h + 1, w * 0.18, 4 * s);
+      ctx.fillStyle = '#8a8f9a';
+      ctx.fillRect(x - w * 0.42, y - h, 4 * s, h);
+      ctx.fillRect(x + w * 0.38, y - h, 4 * s, h);
+    } else if (o.type === 'portal') {
+      const w = LANE_W * 0.95 * t;
+      const top = y - 2.8 * MET * t, bot = y - 1.5 * MET * t;
+      ctx.fillStyle = '#4a4036';
+      ctx.fillRect(x - w / 2, top, w, bot - top);
+      ctx.fillStyle = '#ffd23f';
+      for (let i = 0; i < 3; i++)
+        ctx.fillRect(x - w * 0.3 + i * w * 0.3, top + 4 * s, w * 0.16, 5 * s);
+      ctx.fillStyle = '#8a7d6a';
+      ctx.fillRect(x - w / 2, top, 6 * s, y - top);
+      ctx.fillRect(x + w / 2 - 6 * s, top, 6 * s, y - top);
+    } else if (o.type === 'resistor') {
+      const w = LANE_W * 0.5 * t, h = 0.8 * MET * t;
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 6);
+      ctx.fillStyle = '#33302c';
+      ctx.fillRect(x - w / 2, y - h, w, h);
+      ctx.fillStyle = `rgba(255,${90 + 60 * pulse},40,${0.6 + 0.4 * pulse})`;
+      ctx.fillRect(x - w / 2 + 3 * s, y - h + 3 * s, w - 6 * s, h * 0.4);
+      ctx.fillStyle = 'rgba(255,110,40,.25)';
+      ctx.beginPath(); ctx.arc(x, y - h * 0.6, w * (0.8 + 0.2 * pulse), 0, 7); ctx.fill();
+    } else if (o.type === 'rail') {
+      const w = LANE_W * 0.3 * t;
+      const zEnd = Math.min(Z_MAX, o.z + o.len);
+      const y0 = projY(Math.max(0, o.z)), y1 = projY(Math.max(0, zEnd));
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 8 + o.z);
+      ctx.fillStyle = `rgba(90,160,255,${0.5 + 0.4 * pulse})`;
+      ctx.fillRect(x - w / 2, y1, w, y0 - y1);
+      ctx.fillStyle = `rgba(180,220,255,${0.5 + 0.5 * pulse})`;
+      ctx.fillRect(x - w * 0.12, y1, w * 0.24, y0 - y1);
+      if (Math.random() < 0.3) {
+        const sy = y1 + Math.random() * Math.max(1, y0 - y1);
+        ctx.fillStyle = 'rgba(200,230,255,.9)';
+        ctx.fillRect(x - 1 + (Math.random() - .5) * w, sy, 2, 6);
+      }
+      ctx.fillStyle = `rgba(220,240,255,${0.7 + 0.3 * pulse})`;
+      const ly = y - 1.1 * MET * t;
+      ctx.beginPath();
+      ctx.moveTo(x + 4 * s, ly); ctx.lineTo(x - 4 * s, ly + 12 * s);
+      ctx.lineTo(x, ly + 12 * s); ctx.lineTo(x - 3 * s, ly + 22 * s);
+      ctx.lineTo(x + 5 * s, ly + 8 * s); ctx.lineTo(x + 1 * s, ly + 8 * s);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  function drawCoin(c) {
+    const z = Math.max(c.z, -3);
+    const t = projT(z);
+    const x = projX(c.lane, z);
+    const y = projY(z) - (c.y + 0.5) * MET * t;
+    const s = projS(z);
+    const r = 7 * s;
+    const wob = Math.abs(Math.sin(state.time * 6 + c.z * 0.5));
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * (0.35 + 0.65 * wob), r, 0, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function drawPowerup(p) {
+    const z = Math.max(p.z, -3);
+    const t = projT(z);
+    const x = projX(p.lane, z);
+    const y = projY(z) - (1.3 + 0.25 * Math.sin(state.time * 4)) * MET * t;
+    const r = 13 * t;
+    const colors = { magnet: '#c8a8ff', x2: '#ffd23f', shield: '#9fe8f8' };
+    const icons = { magnet: '🧲', x2: '✕2', shield: '🛡' };
+    ctx.fillStyle = 'rgba(15,18,26,.85)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = colors[p.type]; ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold ${Math.max(8, 12 * t)}px Segoe UI`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(icons[p.type], x, y + 1);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  }
+
+  function drawPlayer() {
+    const x = W / 2 + player.x * LANE_W;
+    const baseY = projY(0) - player.h * MET;
+    const slideK = player.sliding > 0 ? 0.55 : 1;
+
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath();
+    ctx.ellipse(x, projY(0) - player.ground * MET + 4, 16, 5, 0, 0, 7);
+    ctx.fill();
+
+    if (state.shield) {
+      ctx.strokeStyle = `rgba(159,232,248,${0.5 + 0.3 * Math.sin(state.time * 6)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, baseY - 16, 34, 0, 7); ctx.stroke();
+    }
+    if (state.magnetT > 0) {
+      ctx.strokeStyle = `rgba(200,168,255,${0.3 + 0.2 * Math.sin(state.time * 8)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, baseY - 16, 44, 0, 7); ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(x, baseY);
+    ctx.rotate(player.tilt * 0.25);
+    ctx.scale(1, slideK);
+
+    const runPh = state.time * (state.mode === 'play' ? state.speed * 0.8 : 6);
+    ctx.strokeStyle = '#2a2d38'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    if (!player.jumping && slideK === 1) {
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(Math.sin(runPh) * 9, 26); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-Math.sin(runPh) * 9, 26); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(6, 24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-5, 25); ctx.stroke();
+    }
+    ctx.fillStyle = '#e0562e';
+    ctx.beginPath();
+    ctx.roundRect(-9, -10, 18, 25, 5);
+    ctx.fill();
+    ctx.fillStyle = '#3a6ea5';
+    ctx.fillRect(-13, -6, 6, 14);
+    ctx.fillStyle = '#d9a066';
+    ctx.beginPath(); ctx.arc(0, -17, 7.5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#22252e';
+    ctx.beginPath(); ctx.arc(0, -19, 7.5, Math.PI, 0); ctx.fill();
+    ctx.fillRect(0, -20, 11, 3.5);
+    ctx.strokeStyle = '#e0562e'; ctx.lineWidth = 4.5;
+    if (!player.jumping) {
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(-Math.sin(runPh) * 8, 4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(Math.sin(runPh) * 8, 4); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(-9, -12); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(9, -12); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawInspector() {
+    if (inspector <= 0.02) return;
+    const x = W / 2 + player.x * LANE_W * 0.9;
+    const y = projY(0) + 40 + (1 - inspector) * 90;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = 0.25 + inspector * 0.75;
+    ctx.strokeStyle = '#1c2b4a'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    const ph = state.time * 10;
+    ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(Math.sin(ph) * 10, 30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(-Math.sin(ph) * 10, 30); ctx.stroke();
+    ctx.fillStyle = '#24365e';
+    ctx.beginPath(); ctx.roundRect(-12, -12, 24, 30, 5); ctx.fill();
+    ctx.fillStyle = '#d9a066';
+    ctx.beginPath(); ctx.arc(0, -20, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1a1f2e';
+    ctx.beginPath(); ctx.arc(0, -24, 8, Math.PI, 0); ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawRain(dt) {
+    if (state.zone !== 0 || state.mode === 'menu') return;
+    ctx.strokeStyle = 'rgba(180,210,255,.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const d of rain) {
+      d.y += d.v * dt; d.x -= d.v * dt * 0.15;
+      if (d.y > H) { d.y = -10; d.x = Math.random() * W; }
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - 3, d.y - 12);
+    }
+    ctx.stroke();
+  }
+
+  function drawSpeedLines() {
+    if (state.speed < 26 || state.mode !== 'play') return;
+    const k = (state.speed - 26) / 12;
+    ctx.strokeStyle = `rgba(255,255,255,${0.12 * k})`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + state.time * 0.7;
+      const r1 = H * 0.32, r2 = H * (0.46 + 0.1 * Math.sin(state.time * 3 + i));
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + Math.cos(a) * r1, H / 2 + Math.sin(a) * r1 * 1.2);
+      ctx.lineTo(W / 2 + Math.cos(a) * r2, H / 2 + Math.sin(a) * r2 * 1.2);
+      ctx.stroke();
+    }
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = 'rgba(10,12,18,.55)';
+    ctx.beginPath(); ctx.roundRect(10, 10, 190, 88, 10); ctx.fill();
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = 'bold 21px Segoe UI';
+    ctx.fillText(`${Math.floor(state.score)}`, 24, 36);
+    ctx.fillStyle = '#8fa0bb';
+    ctx.font = '12px Segoe UI';
+    ctx.fillText(`ОЧКИ · ${Math.floor(state.dist)} м · ${ZONES[state.zone].name}`, 24, 52);
+    ctx.fillStyle = '#fff';
+    ctx.font = '15px Segoe UI';
+    ctx.fillText(`🪙 ${state.coins}`, 24, 76);
+    ctx.fillText(`⚡ ${state.speed.toFixed(0)} м/с`, 105, 76);
+    if (state.muted) ctx.fillText('🔇', 165, 76);
+    const py = 96;
+    let px = 24;
+    ctx.font = '13px Segoe UI';
+    if (state.magnetT > 0) { ctx.fillText(`🧲 ${state.magnetT.toFixed(0)}с`, px, py); px += 55; }
+    if (state.x2T > 0) { ctx.fillStyle = '#ffd23f'; ctx.fillText(`✕2 ${state.x2T.toFixed(0)}с`, px, py); px += 50; }
+    if (state.shield) { ctx.fillStyle = '#9fe8f8'; ctx.fillText('🛡', px, py); }
+    ctx.fillStyle = '#8fa0bb';
+    ctx.font = '13px Segoe UI';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Рекорд: ${Math.floor(state.best)}`, W - 14, 30);
+    ctx.textAlign = 'left';
+  }
+
+  function drawFloaters() {
+    ctx.textAlign = 'center';
+    for (const f of floaters) {
+      ctx.globalAlpha = Math.min(1, f.life * 1.5);
+      ctx.font = 'bold 17px Segoe UI';
+      ctx.fillStyle = 'rgba(0,0,0,.6)';
+      ctx.fillText(f.text, f.x + 1.5, f.y + 1.5);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life * 2);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render(dt) {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate((Math.random() - .5) * 14 * state.shake, (Math.random() - .5) * 14 * state.shake);
+    }
+    drawSky();
+    drawGround();
+    const all = [
+      ...obstacles.map(o => ({ z: o.z, o })),
+      ...coins.map(c => ({ z: c.z, c })),
+      ...powerups.map(p => ({ z: p.z, p })),
+    ];
+    all.sort((a, b) => b.z - a.z);
+    for (const item of all) {
+      if (item.o) drawObstacle(item.o);
+      else if (item.c) drawCoin(item.c);
+      else drawPowerup(item.p);
+    }
+    drawInspector();
+    drawPlayer();
+    drawParticles();
+    drawSpeedLines();
+    ctx.restore();
+
+    drawRain(dt);
+    drawFloaters();
+
+    if (state.flash > 0) {
+      ctx.fillStyle = `rgba(${state.flashColor},${state.flash * 0.75})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (state.mode === 'play' || state.mode === 'pause' || state.mode === 'over') drawHUD();
+
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ---------- цикл ----------
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render(dt);
+    requestAnimationFrame(loop);
+  }
+
+  // демо-сцена в меню
+  obstacles.push({ type: 'train', lane: -1, z: 30, len: 20, moving: 0, passed: false });
+  obstacles.push({ type: 'train', lane: 1, z: 55, len: 24, moving: 0, passed: false });
+  for (let i = 0; i < 5; i++) coins.push({ lane: 0, z: 30 + i * 3, y: 0.5, taken: false });
+  setInterval(() => {
+    if (state.mode === 'menu') {
+      for (const o of obstacles) o.z -= 0.5;
+      obstacles = obstacles.filter(o => o.z > -6);
+      for (const c of coins) c.z -= 0.5;
+      coins = coins.filter(c => c.z > -4);
+      if (obstacles.length < 2) {
+        obstacles.push({ type: 'train', lane: Math.random() < .5 ? -1 : 1, z: 60, len: 18 + Math.random() * 10, moving: 0, passed: false });
+        for (let i = 0; i < 5; i++) coins.push({ lane: 0, z: 55 + i * 3, y: 0.5, taken: false });
+      }
+    }
+  }, 50);
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
