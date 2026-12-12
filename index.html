@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>ЗАЦЕПЕР — раннер по крышам электричек</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    background: #0d0f14;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #wrap { position: relative; }
+  canvas {
+    display: block;
+    background: #0d0f14;
+    max-height: 100vh;
+    max-width: 100vw;
+    touch-action: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: #fff;
+    background: rgba(10, 12, 18, 0.82);
+    padding: 24px;
+    z-index: 5;
+  }
+  .hidden { display: none; }
+  h1 {
+    font-size: 42px;
+    letter-spacing: 6px;
+    color: #ffd23f;
+    text-shadow: 0 0 24px rgba(255, 210, 63, .45);
+    margin-bottom: 6px;
+  }
+  .sub { color: #9fb0c8; font-size: 14px; margin-bottom: 22px; }
+  .btn {
+    background: #ffd23f;
+    color: #17181c;
+    border: none;
+    font-size: 19px;
+    font-weight: 700;
+    padding: 13px 46px;
+    border-radius: 10px;
+    cursor: pointer;
+    letter-spacing: 1px;
+    margin: 8px 0;
+  }
+  .btn:hover { background: #ffe27a; }
+  .controls {
+    margin-top: 18px;
+    font-size: 14px;
+    color: #c8d4e6;
+    line-height: 1.9;
+  }
+  .key {
+    display: inline-block;
+    background: #232838;
+    border: 1px solid #3a4260;
+    border-radius: 5px;
+    padding: 1px 8px;
+    margin: 0 3px;
+    font-size: 12.5px;
+    color: #ffd23f;
+  }
+  .warn {
+    margin-top: 20px;
+    max-width: 430px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #ff8b7b;
+    border: 1px solid rgba(255, 110, 90, .35);
+    border-radius: 8px;
+    padding: 10px 14px;
+    background: rgba(255, 90, 70, .07);
+  }
+  .gameover h1 { color: #ff5a46; text-shadow: 0 0 24px rgba(255, 90, 70, .5); }
+  .stats { font-size: 17px; margin: 10px 0 16px; line-height: 2; color: #dfe7f5; }
+  .stats b { color: #ffd23f; }
+  .newbest {
+    color: #6be36b;
+    font-weight: 700;
+    font-size: 15px;
+    margin-bottom: 8px;
+    animation: blink 1s infinite;
+  }
+  @keyframes blink { 50% { opacity: .4; } }
+  .death-cause { color: #ff8b7b; font-size: 14px; margin-bottom: 14px; max-width: 420px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="480" height="720"></canvas>
+
+  <div class="overlay" id="menu">
+    <h1>ЗАЦЕПЕР</h1>
+    <div class="sub">бесконечный раннер по крышам электричек</div>
+    <button class="btn" id="startBtn">ПОЕХАЛИ</button>
+    <div class="controls">
+      <span class="key">←</span><span class="key">→</span> или свайп — сменить путь<br>
+      <span class="key">↑</span><span class="key">Space</span> — прыжок &nbsp;·&nbsp;
+      <span class="key">↓</span> — подкат
+    </div>
+    <div class="warn">
+      ⚠️ Это игра. В реальной жизни зацепинг смертельно опасен: контактный рельс под
+      напряжением, габарит тоннеля, тормозные резисторы и падение под колёса убивают
+      десятки людей каждый год. Не повторяй это на яву.
+    </div>
+  </div>
+
+  <div class="overlay gameover hidden" id="gameover">
+    <h1>ПОЙМАН / СБИТ</h1>
+    <div class="death-cause" id="deathCause"></div>
+    <div class="newbest hidden" id="newBest">🏆 НОВЫЙ РЕКОРД!</div>
+    <div class="stats" id="stats"></div>
+    <button class="btn" id="retryBtn">ЕЩЁ РАЗ</button>
+    <div class="warn">
+      Реальный зацепинг — не игра: напряжение контактного рельса в метро убивает
+      мгновенно, а спрыгнуть с крыши на ходу невозможно. Оставайся в вагоне.
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  if (!ctx.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      r = Math.min(r, w / 2, h / 2);
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+      return this;
+    };
+  }
+  const W = canvas.width, H = canvas.height;
+
+  const HORIZON = H * 0.34;
+  const LANES = [-1, 0, 1];
+  const LANE_W = W * 0.26;
+
+  // z: 0 у игрока, Z_MAX у горизонта
+  const Z_MAX = 60;
+  const projT = z => 1 / (1 + z * 0.14);          // масштаб
+  const projY = z => HORIZON + (H * 0.93 - HORIZON) * projT(z);
+  const projX = (lane, z) => W / 2 + lane * LANE_W * projT(z);
+  const projS = z => projT(z) * (W / 480);        // общий масштаб спрайтов
+
+  const state = {
+    mode: 'menu',        // menu | play | over
+    speed: 14,           // условных метров/сек
+    dist: 0,
+    coins: 0,
+    best: +(localStorage.getItem('zatseper_best') || 0),
+    bestCoins: +(localStorage.getItem('zatseper_best_coins') || 0),
+    shake: 0,
+    flash: 0,            // белая/синяя вспышка (электрошок)
+    flashColor: '255,255,255',
+    spawnZ: 25,
+    time: 0,
+  };
+
+  const player = {
+    lane: 0,
+    x: 0,                // сглаженная позиция (-1..1)
+    y: 0,                // высота прыжка
+    vy: 0,
+    sliding: 0,          // таймер подката
+    jumping: false,
+    tilt: 0,
+  };
+
+  const GRAV = 42, JUMP_V = 15.5;
+
+  let obstacles = [];    // {type, lane, z, len, moving}
+  let coins = [];        // {lane, z, y, taken}
+  let particles = [];
+  let inspector = 0;     // 0..1 — насколько близко инспектор (для стартовой погони)
+
+  const DEATHS = {
+    train: 'Встречный состав не тормозит. Габарит тоннеля не прощает ошибок.',
+    oncoming: 'Лобовое столкновение с поездом на скорости — мгновенно.',
+    barrier: 'Столкновение с платформой/знаком на полном ходу.',
+    portal: 'Низкий портал тоннеля. На крыше вагона выжить нельзя.',
+    resistor: 'Раскалённый тормозной резистор: ожог + потеря опоры под ногами.',
+    rail: 'КОНТАКТНЫЙ РЕЛЬС: 825 Вольт. Третьего пути нет.',
+  };
+
+  // ---------- звук ----------
+  let actx = null;
+  function beep(freq, dur = 0.08, type = 'square', vol = 0.05) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, actx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+      o.connect(g).connect(actx.destination);
+      o.start(); o.stop(actx.currentTime + dur);
+    } catch (e) {}
+  }
+  function noise(dur = 0.3, vol = 0.12) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      const n = actx.sampleRate * dur, buf = actx.createBuffer(1, n, actx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      const src = actx.createBufferSource(), g = actx.createGain();
+      src.buffer = buf; g.gain.value = vol;
+      src.connect(g).connect(actx.destination); src.start();
+    } catch (e) {}
+  }
+
+  // ---------- генерация ----------
+  function laneFree(lane, z, margin = 14) {
+    return !obstacles.some(o =>
+      o.lane === lane && z > o.z - margin && z < o.z + o.len + margin);
+  }
+
+  function spawnChunk() {
+    const z = state.spawnZ;
+    // минимум один свободный путь всегда
+    const safeLane = Math.floor(Math.random() * 3);
+    const kinds = ['train', 'train', 'barrier', 'portal', 'resistor', 'rail', 'oncoming'];
+    const n = 1 + (Math.random() < 0.45 ? 1 : 0);
+    let placed = [];
+    for (let i = 0; i < n; i++) {
+      const lane = Math.floor(Math.random() * 3);
+      if (lane === safeLane || placed.includes(lane)) continue;
+      let type = kinds[Math.floor(Math.random() * kinds.length)];
+      if (type === 'train' || type === 'oncoming') {
+        const len = 16 + Math.random() * 18;
+        obstacles.push({ type, lane, z, len, moving: type === 'oncoming' ? 10 + Math.random() * 8 : 0 });
+      } else {
+        const len = type === 'rail' ? 8 + Math.random() * 8 : 1.6;
+        obstacles.push({ type, lane, z, len, moving: 0 });
+      }
+      placed.push(lane);
+    }
+    // монетки — дугой на свободном пути
+    if (Math.random() < 0.75) {
+      const cl = Math.random() < 0.6 ? safeLane : Math.floor(Math.random() * 3);
+      const jumpArc = Math.random() < 0.35;
+      const base = z + 6;
+      for (let i = 0; i < 6; i++) {
+        const cz = base + i * 1.6;
+        if (!laneFree(cl, cz, 1)) continue;
+        coins.push({ lane: cl, z: cz, y: jumpArc ? Math.sin(i / 5 * Math.PI) * 2.4 : 0, taken: false });
+      }
+    }
+    state.spawnZ += 20 + Math.random() * 10;
+  }
+
+  // ---------- управление ----------
+  const keys = {};
+  function moveLane(dir) {
+    if (state.mode !== 'play') return;
+    const nl = Math.max(-1, Math.min(1, player.lane + dir));
+    if (nl !== player.lane) { player.lane = nl; beep(300, 0.05, 'triangle', 0.04); }
+  }
+  function jump() {
+    if (state.mode !== 'play') return;
+    if (!player.jumping && player.sliding <= 0) {
+      player.jumping = true; player.vy = JUMP_V; beep(520, 0.1, 'triangle', 0.05);
+    }
+  }
+  function slide() {
+    if (state.mode !== 'play') return;
+    if (player.jumping) { player.vy = -22; }       // быстрый спуск
+    player.sliding = 0.55; beep(200, 0.09, 'sawtooth', 0.04);
+  }
+
+  addEventListener('keydown', e => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+    if (keys[e.code]) return;
+    keys[e.code] = true;
+    if (e.code === 'ArrowLeft') moveLane(-1);
+    if (e.code === 'ArrowRight') moveLane(1);
+    if (e.code === 'ArrowUp' || e.code === 'Space') jump();
+    if (e.code === 'ArrowDown') slide();
+    if (e.code === 'Enter' && state.mode !== 'play') startGame();
+  });
+  addEventListener('keyup', e => keys[e.code] = false);
+
+  let touchX = 0, touchY = 0, touchT = 0;
+  canvas.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    touchX = t.clientX; touchY = t.clientY; touchT = Date.now();
+  }, { passive: true });
+  canvas.addEventListener('touchend', e => {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchX, dy = t.clientY - touchY;
+    const dt = Date.now() - touchT;
+    if (dt < 600) {
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 28) moveLane(dx > 0 ? 1 : -1);
+      else if (dy < -28) jump();
+      else if (dy > 28) slide();
+    }
+  }, { passive: true });
+
+  document.getElementById('startBtn').onclick = startGame;
+  document.getElementById('retryBtn').onclick = startGame;
+
+  function startGame() {
+    state.mode = 'play';
+    state.speed = 14; state.dist = 0; state.coins = 0;
+    state.spawnZ = 25; state.time = 0; state.shake = 0; state.flash = 0;
+    player.lane = 0; player.x = 0; player.y = 0; player.vy = 0;
+    player.sliding = 0; player.jumping = false; player.tilt = 0;
+    obstacles = []; coins = []; particles = []; inspector = 1;
+    document.getElementById('menu').classList.add('hidden');
+    document.getElementById('gameover').classList.add('hidden');
+    beep(440, 0.1); setTimeout(() => beep(660, 0.12), 110);
+  }
+
+  function die(cause) {
+    state.mode = 'over';
+    state.shake = 1;
+    if (cause === 'rail') { state.flash = 1; state.flashColor = '120,180,255'; noise(0.5, 0.18); beep(90, 0.5, 'sawtooth', 0.1); }
+    else noise(0.4, 0.15);
+    const isBest = state.dist > state.best;
+    if (isBest) {
+      state.best = state.dist;
+      localStorage.setItem('zatseper_best', state.best);
+    }
+    if (state.coins > state.bestCoins) {
+      state.bestCoins = state.coins;
+      localStorage.setItem('zatseper_best_coins', state.bestCoins);
+    }
+    setTimeout(() => {
+      document.getElementById('deathCause').textContent = DEATHS[cause] || '';
+      document.getElementById('stats').innerHTML =
+        `Дистанция: <b>${Math.floor(state.dist)} м</b><br>` +
+        `Монеты: <b>${state.coins}</b><br>` +
+        `Рекорд: <b>${Math.floor(state.best)} м</b>`;
+      document.getElementById('newBest').classList.toggle('hidden', !isBest);
+      document.getElementById('gameover').classList.remove('hidden');
+    }, 700);
+  }
+
+  // ---------- частицы ----------
+  function burst(x, y, color, n = 14) {
+    for (let i = 0; i < n; i++) {
+      particles.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 300,
+        vy: -Math.random() * 300 - 60,
+        life: 0.5 + Math.random() * 0.4,
+        color,
+      });
+    }
+  }
+
+  // ---------- обновление ----------
+  function update(dt) {
+    state.time += dt;
+    if (state.mode !== 'play') {
+      state.shake = Math.max(0, state.shake - dt * 2);
+      state.flash = Math.max(0, state.flash - dt * 1.4);
+      particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; p.life -= dt; });
+      particles = particles.filter(p => p.life > 0);
+      return;
+    }
+
+    // скорость растёт со временем (как в Subway Surfers — до максимума за ~3 мин)
+    state.speed = Math.min(34, 14 + state.time * 0.11);
+    const dz = state.speed * dt;
+    state.dist += dz;
+    inspector = Math.max(0, inspector - dt * 0.12);
+
+    // игрок
+    player.x += (player.lane - player.x) * Math.min(1, dt * 14);
+    player.tilt = (player.lane - player.x) * 0.6;
+    if (player.jumping) {
+      player.vy -= GRAV * dt;
+      player.y += player.vy * dt;
+      if (player.y <= 0) { player.y = 0; player.vy = 0; player.jumping = false; burst(W/2 + player.x*LANE_W*0.9, H*0.88, '#8b8f9c', 5); }
+    }
+    player.sliding = Math.max(0, player.sliding - dt);
+
+    // объекты
+    for (const o of obstacles) {
+      o.z -= dz + (o.moving || 0) * dt;
+    }
+    obstacles = obstacles.filter(o => o.z > -6);
+    for (const c of coins) c.z -= dz;
+    coins = coins.filter(c => c.z > -4 && !c.taken);
+
+    state.spawnZ -= dz;
+    while (state.spawnZ < Z_MAX) spawnChunk();
+
+    // столкновения
+    for (const o of obstacles) {
+      if (o.lane !== player.lane) continue;
+      if (o.type === 'train' || o.type === 'oncoming') {
+        if (o.z < 1.4 && o.z + o.len > -0.4) { die(o.type); return; }
+      } else if (o.type === 'barrier' || o.type === 'resistor') {
+        if (player.y < 1.4 && o.z < 1.2 && o.z > -0.6) { die(o.type); return; }
+      } else if (o.type === 'portal') {
+        if (player.sliding <= 0 && o.z < 1.2 && o.z > -0.6) { die(o.type); return; }
+      } else if (o.type === 'rail') {
+        if (o.z < 1.2 && o.z > -o.len) { die('rail'); return; }
+      }
+    }
+    for (const c of coins) {
+      if (c.lane === player.lane && Math.abs(c.z) < 1.4 && Math.abs(c.y - player.y) < 2.2) {
+        c.taken = true; state.coins++; beep(880 + Math.random()*120, 0.06, 'sine', 0.05);
+      }
+    }
+
+    particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 700 * dt; p.life -= dt; });
+    particles = particles.filter(p => p.life > 0);
+    state.shake = Math.max(0, state.shake - dt * 2);
+    state.flash = Math.max(0, state.flash - dt * 1.4);
+  }
+
+  // ---------- отрисовка ----------
+  function drawSky() {
+    const g = ctx.createLinearGradient(0, 0, 0, HORIZON + 60);
+    g.addColorStop(0, '#1a2340');
+    g.addColorStop(0.6, '#3d2f52');
+    g.addColorStop(1, '#7a4a5e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, HORIZON + 60);
+    // луна
+    ctx.fillStyle = 'rgba(255,240,210,.9)';
+    ctx.beginPath(); ctx.arc(W * 0.76, HORIZON * 0.45, 26, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,240,210,.12)';
+    ctx.beginPath(); ctx.arc(W * 0.76, HORIZON * 0.45, 44, 0, 7); ctx.fill();
+    // звёзды
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    for (let i = 0; i < 40; i++) {
+      const sx = (i * 137.5) % W, sy = (i * 61.7) % (HORIZON - 10);
+      ctx.fillRect(sx, sy, 1.6, 1.6);
+    }
+    // силуэт города
+    ctx.fillStyle = '#141a2c';
+    for (let i = 0; i < 14; i++) {
+      const bx = i * 36 - 10;
+      const bh = 20 + ((i * 53) % 55);
+      ctx.fillRect(bx, HORIZON - bh + 8, 30, bh);
+    }
+  }
+
+  function drawGround() {
+    ctx.fillStyle = '#23252b';
+    ctx.fillRect(0, HORIZON, W, H - HORIZON);
+    // шпалы
+    for (let z = 0; z < Z_MAX; z += 2.4) {
+      const t = projT(z), t2 = projT(z + 1);
+      const y = projY(z), y2 = projY(z + 1);
+      ctx.fillStyle = `rgba(60,62,70,${t})`;
+      ctx.fillRect(W / 2 - LANE_W * 1.62 * t, y2, LANE_W * 3.24 * t, Math.max(1, y - y2));
+    }
+    // рельсы
+    ctx.strokeStyle = '#9aa2b2';
+    for (const l of [-1.5, -0.5, 0.5, 1.5]) {
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + l * LANE_W * projT(0), projY(0));
+      ctx.lineTo(W / 2 + l * LANE_W * projT(Z_MAX), projY(Z_MAX));
+      ctx.stroke();
+    }
+  }
+
+  function drawObstacle(o) {
+    if (o.z > Z_MAX) return;
+    const t = projT(Math.max(0, o.z));
+    const x = projX(o.lane, Math.max(0, o.z));
+    const y = projY(Math.max(0, o.z));
+    const s = projS(Math.max(0, o.z));
+
+    if (o.type === 'train' || o.type === 'oncoming') {
+      const w = LANE_W * 0.78 * t, h = 120 * s * 0.9;
+      const body = o.type === 'oncoming' ? '#5a3a3a' : '#3e5a4e';
+      ctx.fillStyle = body;
+      ctx.fillRect(x - w / 2, y - h, w, h);
+      ctx.fillStyle = 'rgba(0,0,0,.25)';
+      ctx.fillRect(x - w / 2, y - h, w, 8 * s);
+      // окна / фары
+      if (o.type === 'oncoming') {
+        ctx.fillStyle = '#ffe98a';
+        ctx.beginPath(); ctx.arc(x - w * 0.22, y - h * 0.35, 5 * s, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + w * 0.22, y - h * 0.35, 5 * s, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(255,233,138,.15)';
+        ctx.beginPath(); ctx.moveTo(x - w*0.4, y); ctx.lineTo(x - w*0.9, y + 90*s); ctx.lineTo(x + w*0.9, y + 90*s); ctx.lineTo(x + w*0.4, y); ctx.fill();
+      } else {
+        ctx.fillStyle = '#243b32';
+        for (let wy = y - h + 16 * s; wy < y - 14 * s; wy += 22 * s)
+          ctx.fillRect(x - w * 0.38, wy, w * 0.76, 12 * s);
+      }
+      // надпись на крыше (можно запрыгнуть сверху? — нет, встречный) — просто окантовка
+      ctx.strokeStyle = '#1a1d24'; ctx.lineWidth = 2;
+      ctx.strokeRect(x - w / 2, y - h, w, h);
+    } else if (o.type === 'barrier') {
+      const w = LANE_W * 0.6 * t, h = 26 * s;
+      ctx.fillStyle = '#c9463a';
+      ctx.fillRect(x - w / 2, y - h, w, 6 * s);
+      ctx.fillStyle = '#eee';
+      ctx.fillRect(x - w / 2 + 4 * s, y - h + 1, w * 0.18, 4 * s);
+      ctx.fillRect(x - w / 2 + w * 0.42, y - h + 1, w * 0.18, 4 * s);
+      ctx.fillRect(x - w * 0.42, y - h, 4 * s, h);
+      ctx.fillRect(x + w * 0.38, y - h, 4 * s, h);
+    } else if (o.type === 'portal') {
+      // низкий портал тоннеля — под него подкат
+      const w = LANE_W * 0.92 * t;
+      const h = 34 * s;
+      ctx.fillStyle = '#4a4036';
+      ctx.fillRect(x - w / 2, y - h - 26 * s, w, h);
+      ctx.fillStyle = '#ffd23f';
+      for (let i = 0; i < 3; i++)
+        ctx.fillRect(x - w * 0.3 + i * w * 0.3, y - h - 20 * s, w * 0.16, 6 * s);
+      ctx.fillStyle = '#8a7d6a';
+      ctx.fillRect(x - w / 2, y - 26 * s, 6 * s, 26 * s);
+      ctx.fillRect(x + w / 2 - 6 * s, y - 26 * s, 6 * s, 26 * s);
+    } else if (o.type === 'resistor') {
+      const w = LANE_W * 0.5 * t, h = 22 * s;
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 6);
+      ctx.fillStyle = '#33302c';
+      ctx.fillRect(x - w / 2, y - h, w, h);
+      ctx.fillStyle = `rgba(255,${90 + 60 * pulse},40,${0.6 + 0.4 * pulse})`;
+      ctx.fillRect(x - w / 2 + 3 * s, y - h + 3 * s, w - 6 * s, h * 0.4);
+      ctx.fillStyle = 'rgba(255,110,40,.25)';
+      ctx.beginPath(); ctx.arc(x, y - h * 0.6, w * (0.8 + 0.2 * pulse), 0, 7); ctx.fill();
+    } else if (o.type === 'rail') {
+      // контактный рельс — светящаяся опасная полоса вдоль пути
+      const w = LANE_W * 0.3 * t;
+      const len = o.len;
+      const zEnd = Math.min(Z_MAX, o.z + len);
+      const y0 = projY(Math.max(0, o.z)), y1 = projY(Math.max(0, zEnd));
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 8 + o.z);
+      ctx.fillStyle = `rgba(90,160,255,${0.5 + 0.4 * pulse})`;
+      ctx.fillRect(x - w / 2, y1, w, y0 - y1);
+      ctx.fillStyle = `rgba(180,220,255,${0.5 + 0.5 * pulse})`;
+      ctx.fillRect(x - w * 0.12, y1, w * 0.24, y0 - y1);
+      // искры
+      if (Math.random() < 0.3) {
+        const sy = y1 + Math.random() * (y0 - y1);
+        ctx.fillStyle = 'rgba(200,230,255,.9)';
+        ctx.fillRect(x - 1 + (Math.random() - .5) * w, sy, 2, 6);
+      }
+      // значок молнии
+      ctx.fillStyle = `rgba(220,240,255,${0.7 + 0.3 * pulse})`;
+      const ly = y - 30 * s;
+      ctx.beginPath();
+      ctx.moveTo(x + 4 * s, ly); ctx.lineTo(x - 4 * s, ly + 12 * s);
+      ctx.lineTo(x, ly + 12 * s); ctx.lineTo(x - 3 * s, ly + 22 * s);
+      ctx.lineTo(x + 5 * s, ly + 8 * s); ctx.lineTo(x + 1 * s, ly + 8 * s);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  function drawCoin(c) {
+    if (c.z > Z_MAX) return;
+    const t = projT(Math.max(0, c.z));
+    const x = projX(c.lane, Math.max(0, c.z));
+    const y = projY(Math.max(0, c.z)) - (c.y + (c.y > 0 ? 0 : 0)) * 0 - (c.y ? c.y * 14 * t : 0);
+    const s = projS(Math.max(0, c.z));
+    const r = 7 * s;
+    const wob = Math.abs(Math.sin(state.time * 6 + c.z * 0.5));
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 26 * s, r * (0.35 + 0.65 * wob), r, 0, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  function drawPlayer() {
+    const x = W / 2 + player.x * LANE_W;
+    const baseY = H * 0.88;
+    const jumpPix = player.y * 15;
+    const y = baseY - jumpPix;
+    const slideK = player.sliding > 0 ? 0.55 : 1;
+
+    // тень
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.beginPath();
+    ctx.ellipse(x, baseY + 4, 16, 5, 0, 0, 7);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(player.tilt * 0.25);
+    ctx.scale(1, slideK);
+
+    // ноги
+    const runPh = state.time * (state.mode === 'play' ? state.speed * 0.8 : 6);
+    ctx.strokeStyle = '#2a2d38'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    if (!player.jumping && slideK === 1) {
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(Math.sin(runPh) * 9, 26); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-Math.sin(runPh) * 9, 26); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(6, 24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-5, 25); ctx.stroke();
+    }
+    // тело (худи)
+    ctx.fillStyle = '#e0562e';
+    ctx.beginPath();
+    ctx.roundRect(-9, -10, 18, 25, 5);
+    ctx.fill();
+    // рюкзак
+    ctx.fillStyle = '#3a6ea5';
+    ctx.fillRect(-13, -6, 6, 14);
+    // голова + кепка
+    ctx.fillStyle = '#d9a066';
+    ctx.beginPath(); ctx.arc(0, -17, 7.5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#22252e';
+    ctx.beginPath(); ctx.arc(0, -19, 7.5, Math.PI, 0); ctx.fill();
+    ctx.fillRect(0, -20, 11, 3.5);
+    // руки
+    ctx.strokeStyle = '#e0562e'; ctx.lineWidth = 4.5;
+    if (!player.jumping) {
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(-Math.sin(runPh) * 8, 4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(Math.sin(runPh) * 8, 4); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(-9, -12); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(9, -12); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawInspector() {
+    if (inspector <= 0.02) return;
+    const x = W / 2 + player.x * LANE_W * 0.9;
+    const y = H * 0.88 + 40 + (1 - inspector) * 90;
+    const s = 0.9;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.globalAlpha = 0.25 + inspector * 0.75;
+    // ноги
+    ctx.strokeStyle = '#1c2b4a'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    const ph = state.time * 10;
+    ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(Math.sin(ph) * 10, 30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(-Math.sin(ph) * 10, 30); ctx.stroke();
+    // форма
+    ctx.fillStyle = '#24365e';
+    ctx.beginPath(); ctx.roundRect(-12, -12, 24, 30, 5); ctx.fill();
+    ctx.fillStyle = '#d9a066';
+    ctx.beginPath(); ctx.arc(0, -20, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1a1f2e';
+    ctx.beginPath(); ctx.arc(0, -24, 8, Math.PI, 0); ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = 'rgba(10,12,18,.55)';
+    ctx.beginPath(); ctx.roundRect(10, 10, 180, 66, 10); ctx.fill();
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = 'bold 21px Segoe UI';
+    ctx.fillText(`${Math.floor(state.dist)} м`, 24, 36);
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px Segoe UI';
+    ctx.fillText(`🪙 ${state.coins}`, 24, 62);
+    ctx.fillText(`⚡ ${(state.speed).toFixed(0)} м/с`, 100, 62);
+    ctx.fillStyle = '#8fa0bb';
+    ctx.font = '13px Segoe UI';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Рекорд: ${Math.floor(state.best)} м`, W - 14, 30);
+    ctx.textAlign = 'left';
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life * 2);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.save();
+    if (state.shake > 0) {
+      ctx.translate((Math.random() - .5) * 14 * state.shake, (Math.random() - .5) * 14 * state.shake);
+    }
+    drawSky();
+    drawGround();
+    const all = [...obstacles, ...coins.map(c => ({ ...c, isCoin: true }))];
+    all.sort((a, b) => b.z - a.z);
+    for (const o of all) {
+      if (o.isCoin) drawCoin(o); else drawObstacle(o);
+    }
+    drawInspector();
+    drawPlayer();
+    drawParticles();
+    ctx.restore();
+
+    if (state.flash > 0) {
+      ctx.fillStyle = `rgba(${state.flashColor},${state.flash * 0.75})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (state.mode === 'play' || state.mode === 'over') drawHUD();
+
+    // виньетка
+    const vg = ctx.createRadialGradient(W/2, H/2, H*0.35, W/2, H/2, H*0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,.45)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ---------- цикл ----------
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // демо-сцена в меню
+  obstacles.push({ type: 'train', lane: -1, z: 30, len: 20, moving: 0 });
+  obstacles.push({ type: 'train', lane: 1, z: 55, len: 24, moving: 0 });
+  for (let i = 0; i < 5; i++) coins.push({ lane: 0, z: 30 + i * 3, y: 0, taken: false });
+  setInterval(() => {
+    if (state.mode === 'menu') {
+      for (const o of obstacles) o.z -= 0.5;
+      obstacles = obstacles.filter(o => o.z > -6);
+      for (const c of coins) c.z -= 0.5;
+      coins = coins.filter(c => c.z > -4);
+      if (obstacles.length < 2) {
+        obstacles.push({ type: 'train', lane: Math.random() < .5 ? -1 : 1, z: 60, len: 18 + Math.random() * 10, moving: 0 });
+        for (let i = 0; i < 5; i++) coins.push({ lane: 0, z: 55 + i * 3, y: 0, taken: false });
+      }
+    }
+  }, 50);
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
